@@ -1,4 +1,4 @@
-// CodeMirror 6 editor plus an accessory key row for the iPad keyboard,
+// CodeMirror 6 editor plus an accessory key row for the iPhone/iPad keyboard,
 // which hides most of the symbols C++ needs behind extra taps.
 import { EditorView, basicSetup } from "codemirror";
 import { keymap } from "@codemirror/view";
@@ -42,7 +42,7 @@ export function createEditor(parent, keybar, { onChange, onRun }) {
         ]),
         fontSize.of(fontTheme(16)),
         EditorView.updateListener.of((u) => { if (u.docChanged) onChange(u.state.doc.toString()); }),
-        EditorView.contentAttributes.of({ autocapitalize: "off", autocorrect: "off", spellcheck: "false" }),
+        EditorView.contentAttributes.of({ autocapitalize: "off", autocorrect: "off", spellcheck: "false", "aria-label": "C++ code editor" }),
       ],
     }),
   });
@@ -51,7 +51,7 @@ export function createEditor(parent, keybar, { onChange, onRun }) {
     if (spec.cmd) spec.cmd(view);
     else if (spec.move) {
       const pos = Math.max(0, Math.min(view.state.doc.length, view.state.selection.main.head + spec.move));
-      view.dispatch({ selection: { anchor: pos } });
+      view.dispatch({ selection: { anchor: pos }, scrollIntoView: true });
     } else insertText(view, spec.insert);
     view.focus();
   };
@@ -80,6 +80,9 @@ export function createEditor(parent, keybar, { onChange, onRun }) {
     btn.type = "button";
     btn.textContent = spec.label;
     btn.title = spec.title ?? spec.label;
+    btn.setAttribute("aria-label", spec.title ?? spec.label);
+    // Keyboard and assistive-technology activation has no pointer sequence.
+    btn.addEventListener("click", (e) => { if (e.detail === 0) press(spec); });
     btn.addEventListener("pointerdown", (e) => {
       // preventDefault keeps focus (and the keyboard) in the editor.
       e.preventDefault();
@@ -113,6 +116,12 @@ export function createEditor(parent, keybar, { onChange, onRun }) {
       view.scrollDOM.scrollTop = 0;
     },
     setFontSize(px) { view.dispatch({ effects: fontSize.reconfigure(fontTheme(px)) }); },
+    revealSelection() {
+      if (!view.hasFocus) return;
+      // CodeMirror measures the resized scroller before applying this effect.
+      // "nearest" leaves an already visible caret and the current focus alone.
+      view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head, { y: "nearest", x: "nearest" }) });
+    },
     jumpTo(line, col = 1) {
       const doc = view.state.doc;
       const l = doc.line(Math.max(1, Math.min(doc.lines, line)));
@@ -130,10 +139,10 @@ function insertText(view, text) {
   if (close && from !== to) {
     // Wrap the selection: (selected) / "selected"
     const sel = view.state.sliceDoc(from, to);
-    view.dispatch({ changes: { from, to, insert: text + sel + close }, selection: { anchor: from + 1, head: to + 1 } });
+    view.dispatch({ changes: { from, to, insert: text + sel + close }, selection: { anchor: from + 1, head: to + 1 }, scrollIntoView: true });
     return;
   }
-  view.dispatch(view.state.replaceSelection(text));
+  view.dispatch(view.state.replaceSelection(text), { scrollIntoView: true });
 }
 
 function fontTheme(px) {

@@ -42,5 +42,8 @@ export function createJuliaEditor({ parent, value, onChange, onRun }) {
   return {
     get value() { return view.state.doc.toString(); },
     focus() { view.focus(); },
+    revealSelection() {
+      if (view.hasFocus) view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head, { y: 'nearest' }) });
+    },
   };
 }

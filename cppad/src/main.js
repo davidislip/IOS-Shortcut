@@ -451,8 +451,19 @@ function renderDrawer() {
 // ------------------------------------------------------------------- UI ---
 
 function showTab(tab) {
+  // Dismiss the phone keyboard when moving away from its editable pane.
+  const focused = document.activeElement;
+  const focusedPane = focused?.closest(".pane");
+  if (focusedPane && focusedPane.id !== `${tab}-pane`
+      && (document.body.classList.contains("compact-layout") || window.innerWidth < 900)) {
+    focused.blur();
+  }
   document.body.dataset.tab = tab;
-  for (const b of document.querySelectorAll(".tabbar button")) b.classList.toggle("active", b.dataset.tab === tab);
+  for (const b of document.querySelectorAll(".tabbar button")) {
+    const active = b.dataset.tab === tab;
+    b.classList.toggle("active", active);
+    b.setAttribute("aria-current", active ? "page" : "false");
+  }
   if (tab === "term") term?.scrollToEnd();
 }
 
@@ -494,15 +505,49 @@ compiler.onStatus = setCompilerStatus;
 
 function applyFontSize() {
   editor.setFontSize(store.fontSize);
+  document.documentElement.style.setProperty("--editor-font", `${store.fontSize}px`);
   document.documentElement.style.setProperty("--term-font", `${Math.max(12, store.fontSize - 2)}px`);
   document.documentElement.style.setProperty("--lesson-font", `${store.fontSize + 1}px`);
 }
 
-// Keep the layout above the iPad on-screen keyboard.
+// iOS pans the visual viewport as well as resizing it for the keyboard.
+// Follow both, without forcing the page back to the top or reflowing pinch zoom.
+let previousViewportLayout = "";
 function fitViewport() {
-  const h = window.visualViewport?.height ?? window.innerHeight;
-  document.documentElement.style.setProperty("--app-h", `${h}px`);
-  if (window.scrollY) window.scrollTo(0, 0);
+  const viewport = window.visualViewport;
+  if (viewport && Math.abs(viewport.scale - 1) > 0.02) return;
+  const h = viewport?.height ?? window.innerHeight;
+  const root = document.documentElement;
+  root.style.setProperty("--app-h", `${h}px`);
+  root.style.setProperty("--app-top", `${viewport?.offsetTop ?? 0}px`);
+  const focused = document.activeElement;
+  const editing = focused?.matches("input, textarea, [contenteditable=true]");
+  const keyboard = editing && window.innerHeight - h > 120;
+  const compact = h < 500;
+  document.body.classList.toggle("keyboard-open", !!keyboard);
+  document.body.classList.toggle("short-viewport", h < 420);
+  document.body.classList.toggle("very-short-viewport", h < 300);
+  document.body.classList.toggle("compact-layout", compact);
+  // A keyboard can turn an iPad's split workspace into a single visible pane.
+  if (compact && editing) {
+    if (focused.closest("#code-pane")) showTab("code");
+    else if (focused.closest("#term-pane")) showTab("term");
+  }
+  editor.view.requestMeasure();
+  const viewportLayout = `${window.innerWidth}:${h}:${!!keyboard}`;
+  if (viewportLayout !== previousViewportLayout) {
+    previousViewportLayout = viewportLayout;
+    // Resizing can cover a caret that was visible before the keyboard opened.
+    // Ignore scroll-only viewport events so manual scrolling stays undisturbed.
+    editor.revealSelection();
+  }
+  if (focused === term.input) term.scrollToEnd();
+}
+
+let viewportFrame;
+function scheduleViewportFit() {
+  cancelAnimationFrame(viewportFrame);
+  viewportFrame = requestAnimationFrame(fitViewport);
 }
 
 // ----------------------------------------------------------------- boot ---
@@ -528,6 +573,8 @@ function wireUi() {
   $("#btn-eof").onclick = () => { term.write("^D\n", "dim"); running?.deliver(null); };
   $("#btn-clear").onclick = () => term.clear();
   $("#btn-menu").onclick = openDrawer;
+  $("#btn-hide-keyboard").onpointerdown = (e) => e.preventDefault();
+  $("#btn-hide-keyboard").onclick = () => document.activeElement?.blur();
   $("#drawer-scrim").onclick = closeDrawer;
   $("#btn-check").onclick = () => runCurrent({ check: true });
   $("#btn-done").onclick = () => markDone(!store.done[lesson?.file]);
@@ -546,8 +593,13 @@ function wireUi() {
     const btn = e.target.closest("[data-action=load-code]");
     if (btn) setEditorCode(decodeURIComponent(btn.dataset.code), true);
   });
-  window.visualViewport?.addEventListener("resize", fitViewport);
-  window.addEventListener("resize", fitViewport);
+  window.visualViewport?.addEventListener("resize", scheduleViewportFit);
+  window.visualViewport?.addEventListener("scroll", scheduleViewportFit);
+  window.addEventListener("resize", scheduleViewportFit);
+  window.addEventListener("pageshow", scheduleViewportFit);
+  window.addEventListener("orientationchange", scheduleViewportFit);
+  document.addEventListener("focusin", scheduleViewportFit);
+  document.addEventListener("focusout", scheduleViewportFit);
   document.body.classList.toggle("lesson-hidden", !!store.lessonHidden);
 }
 

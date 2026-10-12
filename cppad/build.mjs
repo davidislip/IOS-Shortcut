@@ -24,7 +24,7 @@ await build({
   format: "esm",
   minify: true,
   sourcemap: false,
-  target: ["safari16", "chrome110"],
+  target: ["safari15.4", "chrome110"],
   // The Clang bundle resolves its .wasm files relative to its own URL, so it
   // is loaded as a separate module from dist/clang/ instead of being inlined.
   alias: { "@yowasp/clang": "./clang/bundle.js" },

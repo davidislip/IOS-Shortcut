@@ -4,7 +4,6 @@ import { createJuliaEditor } from './editor.js';
 import { createShell } from './shell.js';
 
 const byId = id => document.getElementById(id);
-const shell = createShell();
 const DRAFT_KEY = 'basis.julia-draft.v1';
 const STARTER = `using LinearAlgebra
 
@@ -38,6 +37,7 @@ const source = createJuliaEditor({
     if (lastSource !== null) byId('result-context').textContent = source.value === lastSource ? 'Result for the code shown.' : 'Code changed. This result belongs to the previous run.';
   },
 });
+const shell = createShell({ onResize: () => source.revealSelection() });
 function save() {
   try {
     localStorage.setItem(DRAFT_KEY, JSON.stringify({ version: 1, source: source.value, savedAt: new Date().toISOString() }));

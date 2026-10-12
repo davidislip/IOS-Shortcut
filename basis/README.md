@@ -8,12 +8,12 @@ The runtime is a locally modified SubsetJuliaVM, an interpreter for a subset of
 Julia compiled to WebAssembly. Code executes on the device in a worker. There
 is no computation server, and every Run starts with fresh variables.
 
-## Open on iPad
+## Open on iPhone or iPad
 
 Open [Basis](https://davidislip.github.io/IOS-Shortcut/basis/) in Safari, then
 Share -> Add to Home Screen. Open the installed app while connected and wait for
 **Ready for offline use**. Turn on airplane mode with Wi-Fi off, close and reopen
-the app, and run newly written Julia code. Physical iPad acceptance is still pending.
+the app, and run newly written Julia code. Physical iPhone/iPad acceptance is still pending.
 
 If an older version persists, use the [direct updater](https://davidislip.github.io/IOS-Shortcut/basis/update.html).
 
@@ -42,6 +42,10 @@ dark and light mode, remembering the choice on this device. Wide screens show
 code and results side by side; narrower screens use Code / Results tabs. Run
 opens Results, and switching back preserves the editor. **About & settings**
 contains the run time limit, installation information, and runtime details.
+The compact layout accommodates 320px iPhone SE and 375px iPhone 8/SE screens,
+landscape, and iPad Split View. On short screens the view tabs and settings share
+a row to leave space for editing. The workspace follows the visible viewport
+when a software keyboard opens; switching to Results dismisses the editor keyboard.
 
 ## Numerical scope
 

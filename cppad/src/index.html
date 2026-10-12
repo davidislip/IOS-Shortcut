@@ -21,6 +21,7 @@
     <div class="brand">cpp<span>ad</span></div>
     <div id="lesson-title" class="topbar-title"></div>
     <button id="btn-toggle-lesson" class="icon-btn wide-only" type="button" aria-label="Show or hide the lesson" title="Show/hide lesson">▤</button>
+    <button id="btn-hide-keyboard" class="icon-btn keyboard-only" type="button" aria-label="Hide keyboard" title="Hide keyboard">⌄</button>
     <button id="btn-run" class="run-btn" type="button" title="Compile and run (⌘↩)">▶ Run</button>
   </header>
 
@@ -59,7 +60,7 @@
     </section>
   </main>
 
-  <nav class="tabbar">
+  <nav class="tabbar" aria-label="Workspace panes">
     <button type="button" data-tab="lesson" class="active">📖 Lesson</button>
     <button type="button" data-tab="code">✎ Code</button>
     <button type="button" data-tab="term">❯_ Terminal</button>

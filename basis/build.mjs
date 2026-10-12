@@ -27,7 +27,7 @@ const editorBundle = await bundle({
   bundle: true,
   format: 'esm',
   platform: 'browser',
-  target: ['safari16', 'chrome110'],
+  target: ['safari15', 'chrome110'],
   minify: true,
   legalComments: 'none',
   metafile: true,

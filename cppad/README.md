@@ -1,9 +1,9 @@
-# cppad: learn C++ on an iPad, offline
+# cppad: learn C++ on an iPhone or iPad, offline
 
 A self-contained C++ learning app for the subway:
 
 - **Lessons**: Markdown tutorials, each ending in a small exercise with an automatic output check. New lessons are written by Claude from your textbooks whenever you ask, and verified by compiling and running them before they're published.
-- **Editor**: CodeMirror with C++ highlighting and a row of symbol keys (`{ } ; < > :: <<` …) so you don't have to hunt through the iPad keyboard.
+- **Editor**: CodeMirror with C++ highlighting and a row of symbol keys (`{ } ; < > :: <<` …) so you don't have to hunt through the on-screen keyboard.
 - **Terminal**: a simulated shell (`run`, `check`, `g++ -O2 main.cpp`, `./main`, `cat`, `flags`, `help` …) with coloured compiler errors you can tap to jump to the line, interactive `std::cin`, and a Stop button for infinite loops.
 - **A real compiler on the device**: Clang/LLVM 22 compiled to WebAssembly ([YoWASP](https://yowasp.org/)) builds your code to WebAssembly and runs it locally. After the one-time download (≈27 MB), nothing needs the network.
 
@@ -15,7 +15,13 @@ It's a web app (PWA). Add it to your Home Screen and it opens full-screen like a
    (Pages on a private repository needs a paid GitHub plan; otherwise make the repo public.)
 2. **Merge to `main`**. The *Pages* workflow builds the site and publishes it to
    `https://davidislip.github.io/IOS-Shortcut/cppad/`.
-3. **On the iPad** (on Wi-Fi): open that URL in Safari, then tap **Share → Add to Home Screen**. Open the app from the Home Screen, open the ☰ menu and tap **Download compiler**. Once it says *Compiler ready · offline*, you're set for the subway.
+3. **On the iPhone or iPad** (on Wi-Fi): open that URL in Safari, then tap **Share → Add to Home Screen**. Open the app from the Home Screen, open the ☰ menu and tap **Download compiler**. Once it says *Compiler ready · offline*, you're set for the subway.
+
+## Phone and tablet layout
+
+Phones, iPad portrait, and narrow Split View windows use the **Lesson / Code / Terminal** tabs. Wider windows show the lesson beside the editor and terminal. When the on-screen keyboard leaves less than 500 CSS pixels of height, the app uses tabs to give the active pane more room. The symbol row scrolls sideways; **⌄** dismisses the keyboard. Text in touch editors stays at least 16px to avoid Safari zooming when you start typing.
+
+The layout accommodates the original iPhone SE's 320px width as well as the 375px width of iPhone 8 and newer SE models. The JavaScript build targets Safari 15.4 and later. Compiler performance and memory use still depend on the device; device testing is needed in addition to browser viewport checks.
 
 ## New lessons
 
@@ -87,6 +93,8 @@ npm run serve          # http://localhost:8080
 npm run check-lessons  # compile + run every lesson with the same toolchain
 npm run next-pages     # where the lessons are in the textbooks; extracts the next pages
 ```
+
+For layout changes, check 320×568 and 375×667 phones (also rotated), 768×1024 and 1024×768 iPads, and a 375px Split View window. On a device, also check Safari and Home Screen mode with the software keyboard open: the active editor/input, symbol row, Run button, and pane tabs should stay above the keyboard. Check pinch zoom and returning from the background without losing code or input.
 
 Layout:
 

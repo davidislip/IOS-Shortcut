@@ -71,7 +71,7 @@ export class Terminal {
       if (this.mode === "shell") {
         this.write(`${this.promptEl.textContent}${value}\n`, "echo");
         if (value.trim()) {
-          if (this.history.at(-1) !== value) this.history.push(value);
+          if (this.history[this.history.length - 1] !== value) this.history.push(value);
           this.history = this.history.slice(-100);
           safeSet("cppad.history", JSON.stringify(this.history));
         }
@@ -127,7 +127,8 @@ export class Terminal {
 
   // Compiler output: like write(), but `main.cpp:12:5:` becomes a tappable link.
   writeDiagnostics(text) {
-    for (const line of text.split(/(?<=\n)/)) {
+    // Preserve newlines without regex lookbehind (not available in iOS 15).
+    for (const line of text.match(/[^\n]*\n|[^\n]+$/g) ?? []) {
       const plain = line.replace(ANSI_RE, "");
       const m = /main\.cpp:(\d+):(\d+):/.exec(plain);
       if (!m) { this.write(line); continue; }
