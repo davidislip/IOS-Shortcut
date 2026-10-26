@@ -22,6 +22,9 @@ for (const file of (await readdir("lessons")).filter((f) => /^\d.*\.md$/.test(f)
   const source = meta.source == null ? null : String(meta.source);
   lessons.push({ file, id: Number(meta.id), title: meta.title, source, pages: parsePageRange(meta.source_pages) });
 }
+// Filenames are persistent saved-work keys; splitting a lesson can change its
+// displayed number without renaming the original file.
+lessons.sort((a, b) => a.id - b.id);
 const nextId = Math.max(0, ...lessons.map((l) => l.id || 0)) + 1;
 console.log(`lessons: ${lessons.length}; next lesson id: ${nextId}`);
 const last = lessons.filter((l) => l.pages).at(-1);

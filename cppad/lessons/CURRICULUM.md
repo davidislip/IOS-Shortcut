@@ -8,6 +8,11 @@ that isn't covered yet by an existing lesson. Edit freely: reorder, add topics y
 line with `(skip)`. Lessons are added in order, so this is how you steer
 what you learn next.
 
+Each bullet below is a topic area, not a single session. Split it into lessons that take
+10–15 minutes including the exercise: one new idea, one small code edit, and a stopping
+point when **Check** passes. For example, scope, `const`, and `constexpr` can each be a
+separate ride. Follow the same pacing when using a textbook.
+
 ## Foundations
 - Hello world, compiling, std::cout
 - Variables, types, auto, const

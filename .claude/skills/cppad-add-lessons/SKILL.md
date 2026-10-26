@@ -9,6 +9,11 @@ cppad is an offline C++ learning app for an iPad. The learner reads a lesson on 
 subway, then does a small exercise that compiles and runs on the device. You are
 writing those lessons. Unless the learner says otherwise, add **2 lessons** per request.
 
+A lesson is one **10–15 minute subway session**, including reading, typing on a phone,
+and running the exercise. A textbook section can need several sessions. Don't shorten
+the time estimate on a long lesson: split the teaching and the exercise at a natural
+concept boundary.
+
 ## Procedure
 
 All commands run in `cppad/`.
@@ -20,10 +25,17 @@ All commands run in `cppad/`.
    - If it says there's no textbook, or the textbooks are finished, take the next uncovered
      topic from `lessons/CURRICULUM.md` instead, and leave out `source` and `source_pages`.
    - If the learner named a topic, teach that topic and leave out `source` and `source_pages`.
-3. Read 1–2 existing lessons (e.g. `lessons/003-decisions-and-loops.md`) for format and tone,
+3. Read 1–2 existing lessons (e.g. `lessons/003-variables-and-arithmetic.md`) for format and tone,
    and skim the titles and concepts of all the lessons so you don't repeat one.
-4. Write each lesson to `lessons/NNN-short-slug.md` (3-digit id, slug from the title).
-   For a second lesson, continue from the page after the first lesson's `source_pages`.
+4. Write each new lesson to `lessons/NNN-short-slug.md` (3-digit id, slug from the title).
+   For a second lesson, continue with the next uncovered idea, sharing a page range if
+   the section spans more than one session. Only advance past a section once all its
+   sessions have been written.
+   When splitting existing lessons, keep the original exercise's filename: the app
+   stores code and completion by filename. Give the inserted sessions new filenames,
+   then set sequential numeric `id` values in reading order. Filenames need not match
+   displayed IDs after a split. Update cross-references, and keep the original checked
+   output compatible with saved solutions where possible.
 5. `npm run check-lessons -- lessons/NNN-*.md` for each new file. It compiles every full
    program with the app's toolchain and runs the solution against `expected` (and `stdin`).
    Fix and re-run until it passes. Never weaken `expected` to match wrong output without
@@ -84,12 +96,19 @@ headers. Fragments without `main` are fine for illustration.
 
 ## Style
 
-- Build on earlier lessons without re-teaching them ("like in lesson 4").
+- Build on earlier sessions without re-teaching them. Refer to earlier topics by title
+  so the reference survives a later split or renumbering.
 - Explain the *why*. Point out one common pitfall. Modern, idiomatic C++20/23; if the learner
   will meet an older style in the wild (or in the book), show it briefly and say what replaced it.
 - Tight for an iPad on a moving train: short paragraphs, headings, small examples, one table at most.
 - Light transit/commute flavour in examples is welcome but optional.
-- The exercise takes 5–10 minutes, has a clear spec, and shows the expected output before the starter.
+- Aim for 300–600 words of teaching, one short worked example, and one exercise taking
+  5–8 minutes. Count reading and debugging time as well as typing. Dense topics such as
+  copy construction and copy assignment deserve separate sessions.
+- Give the starter all boilerplate and already-practiced steps. The learner should edit
+  one small function or a few related lines, not retype a class or finish several tasks.
+- Show expected output before the starter. End with a clear stopping point when **Check**
+  passes; further experiments are optional and must not hide another required lesson.
 - `> 💡` for tips, `> ⚠️` for pitfalls.
 
 ## Using the textbooks
@@ -103,7 +122,8 @@ headers. Fragments without `main` are fine for illustration.
 - Skip what doesn't apply here (preface, table of contents, installing compilers, IDE
   walkthroughs, history), and content existing lessons already teach well, but go deeper
   where the book adds substance.
-- One lesson = one teachable idea, usually one book section (a few pages).
+- One lesson = one teachable idea. Split a book section over several lessons whenever
+  reading and the exercise together would exceed 15 minutes.
 - `source_pages` uses the page numbers printed in the book (the `number` of each `<page>` in
   `.next-pages.txt`, not its `pdf-page`), so the learner can read along. It starts at the page
   `next-pages` reports (including any skipped pages; or on the previous lesson's last page, if

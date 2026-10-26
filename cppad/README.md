@@ -2,7 +2,7 @@
 
 A self-contained C++ learning app for the subway:
 
-- **Lessons**: Markdown tutorials, each ending in a small exercise with an automatic output check. New lessons are written by Claude from your textbooks whenever you ask, and verified by compiling and running them before they're published.
+- **Lessons**: focused 10–15 minute sessions, including one small exercise with an automatic output check. Longer textbook sections span several sessions, so each ride ends at a useful stopping point. New lessons are written by Claude from your textbooks whenever you ask, and verified by compiling and running them before they're published.
 - **Editor**: CodeMirror with C++ highlighting and a row of symbol keys (`{ } ; < > :: <<` …) so you don't have to hunt through the on-screen keyboard.
 - **Terminal**: a simulated shell (`run`, `check`, `g++ -O2 main.cpp`, `./main`, `cat`, `flags`, `help` …) with coloured compiler errors you can tap to jump to the line, interactive `std::cin`, and a Stop button for infinite loops.
 - **A real compiler on the device**: Clang/LLVM 22 compiled to WebAssembly ([YoWASP](https://yowasp.org/)) builds your code to WebAssembly and runs it locally. After the one-time download (≈27 MB), nothing needs the network.
@@ -38,6 +38,15 @@ up the next time it's online and marks them **new**.
 
 You can also ask for a specific topic ("add a lesson on std::map"), a different number of lessons, or changes to an
 existing lesson.
+
+Each session teaches one idea, gives you a short editing task, and ends when **Check** passes.
+The time estimate includes reading, typing on a phone, and running the code. Related sessions
+can cite the same textbook pages when they split a section. You can always stop after one
+session and pick up the next on another ride.
+
+Lesson filenames are permanent keys for saved code and completion. When lessons are split,
+the original exercise keeps its filename; the `id` in the header sets the displayed lesson
+number and reading order. Newly inserted sessions get their own progress entries.
 
 ### Using your textbooks
 

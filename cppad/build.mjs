@@ -62,13 +62,16 @@ await cp("src/manifest.webmanifest", join(out, "manifest.webmanifest"));
 await cp("icons", join(out, "icons"), { recursive: true });
 await writeFile(join(out, ".nojekyll"), "");
 
-// Service worker: version = hash of the app shell, so any change ships a new SW.
+// Include lessons in the version so new sessions are prefetched for the next
+// offline ride even when the app shell itself hasn't changed.
 const shell = [
   "index.html", "main.js", "compiler-worker.js", "runner-worker.js", "styles.css",
   "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png",
 ];
 const hash = createHash("sha256");
-for (const f of shell) hash.update(await readFile(join(out, f)));
+for (const f of [...shell, "lessons/index.json", ...index.map((lesson) => `lessons/${lesson.file}`)]) {
+  hash.update(await readFile(join(out, f)));
+}
 const version = hash.digest("hex").slice(0, 12);
 const sw = (await readFile("src/sw.js", "utf8"))
   .replaceAll("__VERSION__", version)
