@@ -15,11 +15,13 @@ It's a web app (PWA). Add it to your Home Screen and it opens full-screen like a
    (Pages on a private repository needs a paid GitHub plan; otherwise make the repo public.)
 2. **Merge to `main`**. The *Pages* workflow builds the site and publishes it to
    `https://davidislip.github.io/IOS-Shortcut/cppad/`.
-3. **On the iPhone or iPad** (on Wi-Fi): open that URL in Safari, then tap **Share → Add to Home Screen**. Open the app from the Home Screen, open the ☰ menu and tap **Download compiler**. Once it says *Compiler ready · offline*, you're set for the subway.
+3. **On the iPhone or iPad** (on Wi-Fi): open that URL in Safari, then tap **Share → Add to Home Screen**. Launch cppad from the Home Screen and tap **Download compiler** beneath the exercise shortcut. **Ready offline** confirms that the compiler files are saved on this device. You can also find this control in the lessons menu.
 
 ## Phone and tablet layout
 
 Phones, iPad portrait, and narrow Split View windows use the **Lesson / Code / Terminal** tabs. Wider windows show the lesson beside the editor and terminal. When the on-screen keyboard leaves less than 500 CSS pixels of height, the app uses tabs to give the active pane more room. The symbol row scrolls sideways; **⌄** dismisses the keyboard. Text in touch editors stays at least 16px to avoid Safari zooming when you start typing.
+
+**Jump to exercise** takes you to the instructions. **Edit exercise** opens your code. For an exercise that reads input, use **Run** to type your own answer or **Check** to try the lesson's sample input. A failed check shows the expected and actual text on the first line that differs. A passing check saves completion and offers the next lesson.
 
 The layout accommodates the original iPhone SE's 320px width as well as the 375px width of iPhone 8 and newer SE models. The JavaScript build targets Safari 15.4 and later. Compiler performance and memory use still depend on the device; device testing is needed in addition to browser viewport checks.
 

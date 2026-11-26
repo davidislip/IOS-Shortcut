@@ -58,6 +58,37 @@ try {
       const button = page.locator(`.tabbar button[${app.tabs}="${pane}"]`);
       if (await button.isVisible()) await button.tap();
     };
+    if (app.name === 'cppad') {
+      await check('cppad first lesson exposes offline setup and opens the exercise draft', async () => {
+        const jump = page.getByRole('button', { name: /jump to exercise/i });
+        await jump.waitFor();
+        for (const control of [jump, page.locator('#lesson-compiler')]) {
+          const box = await control.boundingBox();
+          assert.ok(box && box.height >= 44 && box.y >= 0 && box.y + box.height <= 667);
+        }
+        await jump.tap();
+        await page.getByRole('button', { name: 'Edit exercise →' }).tap();
+        const code = page.locator('#editor .cm-content');
+        await code.fill('// My exercise draft');
+        await selectPane('lesson');
+        const example = page.locator('.code-card.example button').first();
+        page.once('dialog', dialog => dialog.accept());
+        await example.tap();
+        assert.notEqual(await code.innerText(), '// My exercise draft');
+        if (!layoutOnly) {
+          await page.locator('#btn-run').tap();
+          await page.getByRole('heading', { name: 'Example finished' }).waitFor({ timeout: 180000 });
+          assert.match(await page.locator('.term-out').innerText(), /Hello, World!/);
+        }
+        await page.reload();
+        await jump.waitFor();
+        await selectPane('lesson');
+        await jump.tap();
+        await page.getByRole('button', { name: 'Edit exercise →' }).tap();
+        assert.equal((await code.innerText()).trim(), '// My exercise draft');
+        assert.ok(await page.locator('#btn-check').isVisible());
+      });
+    }
     const verifyFit = async (label, expectedEditor = false, bounds = null) => {
       const state = await page.evaluate(({ run, editor, expectedEditor, bounds }) => {
         const top = bounds?.top ?? 0;
@@ -179,10 +210,17 @@ try {
       });
       await check('cppad terminal diagnostics and drawer', async () => {
         await selectPane('term');
-        await page.evaluate(() => window.cppad.term.writeDiagnostics('main.cpp:2:1: example error\nnext line\n'));
-        assert.match(await page.locator('.diag-link').last().textContent(), /main.cpp:2:1/);
-        await page.locator('.diag-link').last().tap();
+        const diagnostic = 'main.cpp:2:1: error: expected expression';
+        await page.evaluate(text => window.cppad.term.writeDiagnostics(text + '\nnext line\n'), diagnostic);
+        const editLine = page.getByRole('button', { name: `Edit line 2, column 1. ${diagnostic}`, exact: true }).last();
+        assert.equal(await editLine.textContent(), diagnostic);
+        assert.ok((await editLine.boundingBox()).height >= 44);
+        await editLine.tap();
         assert.equal(await page.locator('body').getAttribute('data-tab'), 'code');
+        assert.ok(await page.evaluate(() => {
+          const view = window.cppad.editor.view;
+          return view.hasFocus && view.state.selection.main.head === view.state.doc.line(2).from;
+        }), 'Diagnostic did not focus the editor at line 2, column 1');
         await page.locator('#btn-menu').tap();
         const drawer = await page.locator('#drawer').boundingBox();
         assert.ok(drawer.width <= 375 && drawer.y >= 0 && drawer.y + drawer.height <= 668);

@@ -10,6 +10,9 @@ import { join } from "node:path";
 import { parseFrontMatter } from "./src/lesson-format.js";
 
 const out = "dist";
+const clangSrc = "node_modules/@yowasp/clang/gen";
+const clangPkg = JSON.parse(await readFile("node_modules/@yowasp/clang/package.json", "utf8"));
+const clangAssets = (await readdir(clangSrc)).map((name) => `clang/${name}`);
 await rm(out, { recursive: true, force: true });
 await mkdir(join(out, "lessons"), { recursive: true });
 
@@ -21,6 +24,10 @@ await build({
   },
   outdir: out,
   bundle: true,
+  define: {
+    __CLANG_CACHE__: JSON.stringify(`cppad-clang-${clangPkg.version}`),
+    __CLANG_ASSETS__: JSON.stringify(clangAssets),
+  },
   format: "esm",
   minify: true,
   sourcemap: false,
@@ -33,9 +40,7 @@ await build({
 });
 
 // Clang toolchain (~105 MB raw, ~27 MB gzipped over the wire).
-const clangSrc = "node_modules/@yowasp/clang/gen";
 await cp(clangSrc, join(out, "clang"), { recursive: true });
-const clangPkg = JSON.parse(await readFile("node_modules/@yowasp/clang/package.json", "utf8"));
 
 // Lessons.
 const files = (await readdir("lessons")).filter((f) => f.endsWith(".md") && /^\d/.test(f)).sort();

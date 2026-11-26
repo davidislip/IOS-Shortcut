@@ -76,7 +76,7 @@ int main() {
 }
 ```
 
-Tap **▶ Run**. When the output matches, the lesson is marked done. **Reset** restores the starter. Other examples may show “Not quite” because Run compares their output with this exercise too.
+Tap **Run**. When the output matches, the lesson is marked done. **Reset** restores the starter. When you open a reading example, **Run** shows what it prints. **Edit exercise** returns you to your work.
 
 ```cpp solution
 #include <iostream>

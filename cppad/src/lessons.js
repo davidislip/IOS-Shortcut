@@ -49,7 +49,7 @@ const marked = new Marked({
       }
       if (isCpp) {
         const label = tag === "starter" ? "Exercise starter" : "Example";
-        return `<div class="code-card ${tag === "starter" ? "starter" : ""}"><div class="code-actions"><span class="code-label">${label}</span>
+        return `<div class="code-card ${tag === "starter" ? "starter" : "example"}"><div class="code-actions"><span class="code-label">${label}</span>
           <button type="button" data-action="load-code" data-code="${encoded}">Open in editor</button></div>
           <pre><code class="lang-cpp">${body}</code></pre></div>`;
       }
@@ -66,7 +66,9 @@ const marked = new Marked({
 
 export function renderLesson(lesson) {
   const { meta } = lesson;
-  const header = `<div class="lesson-meta">${meta.id != null ? `Lesson ${escapeHtml(String(meta.id))}` : ""}${meta.minutes ? ` · ~${escapeHtml(String(meta.minutes))} min` : ""}${meta.concept ? ` · ${escapeHtml(String(meta.concept))}` : ""}</div>${meta.source_pages ? `<div class="lesson-source">📖 ${meta.source ? `${escapeHtml(String(meta.source))}, pages` : "Textbook pages"} ${escapeHtml(String(meta.source_pages).replace("-", "–"))}</div>` : ""}`;
+  const header = `<div class="lesson-meta"><span>Lesson ${escapeHtml(String(meta.id ?? ""))}</span>${meta.minutes ? `<span>${escapeHtml(String(meta.minutes))} min</span>` : ""}<span class="lesson-complete" hidden>✓ Complete</span></div>`;
+  const source = meta.source_pages ? `<p class="lesson-source">${meta.source ? `<cite>${escapeHtml(String(meta.source))}</cite>, pages` : "Textbook pages"} ${escapeHtml(String(meta.source_pages).replace("-", "–"))}</p>` : "";
+  const topics = meta.concept ? `<p class="lesson-topics">Topics · ${escapeHtml(String(meta.concept))}</p>` : "";
   const title = meta.title && !/^\s*#\s/.test(lesson.body) ? `<h1>${escapeHtml(meta.title)}</h1>` : "";
-  return header + title + marked.parse(lesson.body);
+  return header + title + marked.parse(lesson.body) + source + topics;
 }

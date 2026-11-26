@@ -38,7 +38,7 @@ async function compile({ id, source, flags }) {
       postMessage({ type: "result", id, ok: false, diagnostics, ms: performance.now() - started });
     } else {
       postMessage({
-        type: "result", id, ok: false,
+        type: "result", id, ok: false, toolchainError: true,
         diagnostics: diagnostics + `\ninternal compiler error: ${e?.message ?? e}\n`,
         ms: performance.now() - started,
       });

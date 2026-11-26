@@ -28,7 +28,6 @@ export class Terminal {
     this.input.className = "term-input";
     for (const [k, v] of Object.entries({
       autocapitalize: "off", autocomplete: "off", autocorrect: "off", spellcheck: "false",
-      enterkeyhint: "send", "aria-label": "Terminal input",
     })) this.input.setAttribute(k, v);
     this.inputLine = document.createElement("span");
     this.inputLine.className = "term-line";
@@ -36,10 +35,8 @@ export class Terminal {
     this.out.append(this.inputLine);
     root.append(this.out);
 
-    root.addEventListener("click", (e) => {
-      if (e.target.closest(".diag-link")) return;
-      if (window.getSelection()?.toString()) return;
-      this.focus();
+    this.inputLine.addEventListener("click", (e) => {
+      if (e.target !== this.input && !window.getSelection()?.toString()) this.focus();
     });
     this.out.addEventListener("click", (e) => {
       const link = e.target.closest(".diag-link");
@@ -57,8 +54,13 @@ export class Terminal {
   setMode(mode) {
     this.mode = mode;
     this.root.dataset.mode = mode;
-    this.promptEl.innerHTML = mode === "shell" ? '<span class="p-path">~/cppad</span> <span class="p-dollar">$</span> ' : "";
-    this.input.placeholder = mode === "stdin" ? "type input, press return" : "";
+    if (mode === "shell") {
+      this.promptEl.innerHTML = '<span class="p-path">~/cppad</span> <span class="p-dollar">$</span> ';
+    } else {
+      this.promptEl.textContent = mode === "stdin" ? "Input" : "";
+    }
+    this.input.placeholder = mode === "stdin" ? "Type here, then Return" : "";
+    this.input.setAttribute("aria-label", mode === "shell" ? "Terminal command" : "Program input");
     this.input.enterKeyHint = mode === "stdin" ? "send" : "go";
     this.scrollToEnd();
   }
@@ -132,12 +134,15 @@ export class Terminal {
       const plain = line.replace(ANSI_RE, "");
       const m = /main\.cpp:(\d+):(\d+):/.exec(plain);
       if (!m) { this.write(line); continue; }
-      const link = document.createElement("span");
+      const link = document.createElement("button");
+      link.type = "button";
       link.className = "diag-link";
       link.dataset.line = m[1];
       link.dataset.col = m[2];
+      link.title = plain.trim();
+      link.setAttribute("aria-label", `Edit line ${m[1]}, column ${m[2]}. ${plain.trim()}`);
       this.out.insertBefore(link, this.inputLine);
-      this.write(line, "", link);
+      this.write(line.trimEnd(), "", link);
     }
   }
 

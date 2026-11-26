@@ -17,23 +17,31 @@
 </head>
 <body data-tab="lesson">
   <header class="topbar">
-    <button id="btn-menu" class="icon-btn" type="button" aria-label="Lessons">☰</button>
+    <button id="btn-menu" class="icon-btn" type="button" aria-label="Lessons" aria-expanded="false" aria-controls="drawer"><span class="menu-icon" aria-hidden="true"></span></button>
     <div class="brand">cpp<span>ad</span></div>
     <div id="lesson-title" class="topbar-title"></div>
     <button id="btn-toggle-lesson" class="icon-btn wide-only" type="button" aria-label="Show or hide the lesson" title="Show/hide lesson">▤</button>
     <button id="btn-hide-keyboard" class="icon-btn keyboard-only" type="button" aria-label="Hide keyboard" title="Hide keyboard">⌄</button>
-    <button id="btn-run" class="run-btn" type="button" title="Compile and run (⌘↩)">▶ Run</button>
+    <div class="run-actions">
+      <button id="btn-run" class="run-btn" type="button" title="Run your program (⌘↩)">Run</button>
+      <button id="btn-check" type="button" title="Check the exercise against the expected output" hidden>Check</button>
+    </div>
   </header>
 
   <main class="panes">
     <section id="lesson-pane" class="pane">
-      <article id="lesson" class="lesson"></article>
-      <footer class="lesson-actions">
-        <button id="btn-check" type="button">Check ✓</button>
-        <button id="btn-done" type="button">Mark done</button>
-        <span class="spacer"></span>
-        <button id="btn-next" type="button">Next lesson →</button>
-      </footer>
+      <article id="lesson" class="lesson">
+        <div id="lesson-intro"></div>
+        <button id="lesson-compiler" type="button" hidden>
+          <span class="setup-icon" aria-hidden="true"></span>
+          <span><strong class="setup-title">Download compiler</strong><small class="setup-note">For offline use · ~27 MB</small></span>
+        </button>
+        <div id="lesson-body"></div>
+        <footer class="lesson-end" hidden>
+          <button id="btn-done" type="button">Mark done</button>
+          <button id="btn-next" type="button">Next lesson →</button>
+        </footer>
+      </article>
     </section>
 
     <section id="code-pane" class="pane">
@@ -56,14 +64,17 @@
         <button id="btn-stop" class="when-running danger" type="button" title="Stop the program (ctrl-C)">■ Stop</button>
         <button id="btn-clear" type="button">Clear</button>
       </div>
+      <div id="run-result" role="region" aria-labelledby="result-title" hidden>
+        <h2 id="result-title" aria-live="polite" aria-atomic="true"></h2>
+      </div>
       <div id="terminal" class="terminal"></div>
     </section>
   </main>
 
   <nav class="tabbar" aria-label="Workspace panes">
-    <button type="button" data-tab="lesson" class="active">📖 Lesson</button>
-    <button type="button" data-tab="code">✎ Code</button>
-    <button type="button" data-tab="term">❯_ Terminal</button>
+    <button type="button" data-tab="lesson" class="active"><span class="book-icon" aria-hidden="true"></span>Lesson</button>
+    <button type="button" data-tab="code"><span class="tab-symbol" aria-hidden="true">&lt;/&gt;</span>Code</button>
+    <button type="button" data-tab="term"><span class="tab-symbol" aria-hidden="true">›_</span>Terminal</button>
   </nav>
 
   <div id="drawer-scrim"></div>
@@ -76,7 +87,7 @@
     <ul id="lesson-list"></ul>
     <div class="drawer-foot">
       <button id="compiler-status" type="button" data-state="missing"></button>
-      <p class="dim small">New lessons are written by Claude when you ask for them, and appear here next time you're online. Add this page to your Home Screen for the best offline experience.</p>
+      <p class="dim small">On iPhone or iPad, use Share → Add to Home Screen to keep cppad handy.</p>
     </div>
   </aside>
 

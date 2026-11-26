@@ -30,11 +30,15 @@ function loadState() {
   }
 }
 let saveTimer;
+function flushState() {
+  if (saveTimer == null) return;
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  try { localStorage.setItem("cppad.state", JSON.stringify(store)); } catch {}
+}
 function saveState() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    try { localStorage.setItem("cppad.state", JSON.stringify(store)); } catch {}
-  }, 300);
+  saveTimer = setTimeout(flushState, 300);
 }
 
 let index = [];
@@ -48,6 +52,8 @@ class Compiler {
     this.pending = new Map();
     this.nextId = 1;
     this.ready = false;
+    this.starting = null;
+    this.downloading = false;
     this.onStatus = () => {};
   }
   #ensure() {
@@ -56,11 +62,11 @@ class Compiler {
     this.worker.onmessage = (ev) => {
       const msg = ev.data;
       if (msg.type === "progress") {
+        if (!this.downloading) return;
         const pct = msg.total ? Math.floor((msg.done / msg.total) * 100) : 0;
         this.onStatus(pct >= 100 ? "loading" : "downloading", pct);
       } else if (msg.type === "result") {
-        this.ready = true;
-        this.onStatus("ready");
+        if (msg.toolchainError) this.#discardWorker();
         this.pending.get(msg.id)?.(msg);
         this.pending.delete(msg.id);
       }
@@ -70,21 +76,72 @@ class Compiler {
         resolve({ ok: false, diagnostics: `compiler worker failed: ${e.message ?? "unknown error"}\n` });
       }
       this.pending.clear();
-      this.worker = null;
-      this.onStatus("error");
+      this.#discardWorker();
     };
+  }
+  #discardWorker() {
+    this.worker?.terminate();
+    this.worker = null;
+    this.ready = false;
+    this.onStatus("error");
   }
   #send(msg) {
     this.#ensure();
-    if (!this.ready) this.onStatus("loading");
     const id = this.nextId++;
     return new Promise((resolve) => {
       this.pending.set(id, resolve);
       this.worker.postMessage({ ...msg, id });
     });
   }
-  compile(source, flags) { return this.#send({ type: "compile", source, flags }); }
-  warmup() { return this.#send({ type: "warmup" }); }
+  async compile(source, flags) {
+    if (!this.ready) {
+      const setup = await this.warmup();
+      if (!setup.ok) return setup;
+    }
+    return this.#send({ type: "compile", source, flags });
+  }
+  warmup() {
+    if (!this.starting) this.starting = this.#prepare().finally(() => { this.starting = null; });
+    return this.starting;
+  }
+  async updateOfflineStatus() {
+    const controlled = !!navigator.serviceWorker?.controller;
+    const saved = controlled && (await missingCompilerAssets())?.length === 0;
+    if (this.ready) this.onStatus(saved ? "ready" : controlled ? "unsaved" : "session");
+  }
+  async #prepare() {
+    this.onStatus("loading");
+    try {
+      // An uncontrolled first visit can fetch successfully without saving
+      // any compiler assets. Wait for the installing worker to claim the page.
+      await serviceWorkerSetup;
+      const missing = await missingCompilerAssets();
+      this.downloading = !!missing?.length;
+      if (this.downloading) this.onStatus("downloading");
+      if (!this.ready) {
+        const result = await this.#send({ type: "warmup" });
+        if (!result.ok) {
+          if (this.worker) this.#discardWorker();
+          return result;
+        }
+        this.ready = true;
+      } else if (this.downloading && navigator.serviceWorker?.controller) {
+        // An already running compiler can survive eviction of cached files.
+        // Fetch just the missing assets through the service worker on retry.
+        await Promise.all(missing.map(async (url) => {
+          const response = await fetch(url);
+          if (!response.ok) throw new Error(`Could not download ${url}`);
+        }));
+      }
+      await this.updateOfflineStatus();
+      return { ok: true };
+    } catch (error) {
+      this.onStatus("error");
+      return { ok: false, diagnostics: `Compiler setup failed: ${error.message}\n` };
+    } finally {
+      this.downloading = false;
+    }
+  }
 }
 const compiler = new Compiler();
 
@@ -94,7 +151,7 @@ const canInteract = () => self.crossOriginIsolated && typeof SharedArrayBuffer !
 let running = null; // { worker, deliver, stop }
 let stdinQueue = [];
 
-function runProgram(wasm, { stdin } = {}) {
+function runProgram(wasm, { stdin, onInputRequest } = {}) {
   return new Promise((resolve) => {
     const worker = new Worker("runner-worker.js", { type: "module" });
     let stdout = "";
@@ -138,7 +195,11 @@ function runProgram(wasm, { stdin } = {}) {
       } else if (msg.type === "stdin-request") {
         waiting = true;
         if (stdinQueue.length) deliver(stdinQueue.shift());
-        else { term.setMode("stdin"); term.focus(); }
+        else {
+          term.setMode("stdin");
+          onInputRequest?.();
+          term.focus();
+        }
       } else if (msg.type === "crash") {
         term.writeln(`\n${friendlyTrap(msg.message)}`, "error");
       } else if (msg.type === "exit") {
@@ -171,7 +232,7 @@ function currentFlags(override) {
   return [...user, ...FORCED_FLAGS, "-fcolor-diagnostics"];
 }
 
-async function build(flagsOverride) {
+async function build(flagsOverride, onFailure) {
   const source = editor.value;
   const flags = currentFlags(flagsOverride);
   const key = flags.join(" ") + "\0" + source;
@@ -186,6 +247,7 @@ async function build(flagsOverride) {
       term.writeln("hint: this offline toolchain has no C++ exception support, so throw/try/catch won't compile. Return an error value (std::optional, std::expected) instead.", "hint");
     }
     term.writeln(`✗ build failed (${fmtMs(res.ms)})`, "error");
+    onFailure?.(res.diagnostics);
     return null;
   }
   term.writeln(`✓ built in ${fmtMs(res.ms)}`, "ok");
@@ -193,7 +255,7 @@ async function build(flagsOverride) {
   return lastBuild;
 }
 
-async function execute(buildResult, { stdin } = {}) {
+async function execute(buildResult, { stdin, onInputRequest } = {}) {
   if (stdin === undefined && !canInteract() && /\b(cin|getline|scanf|getchar|fgets)\b/.test(buildResult.source)) {
     const typed = window.prompt("This program reads input. Type it here (use ; to separate lines).\n\nTip: reopen the app once and input becomes interactive.");
     term.writeln("(interactive input unavailable in this session; using the text you entered)", "dim");
@@ -202,29 +264,126 @@ async function execute(buildResult, { stdin } = {}) {
   term.writeln(stdin !== undefined && stdin !== "" ? "./main < input" : "./main", "cmd");
   term.setMode("running");
   setRunningUi(true);
-  const res = await runProgram(buildResult.wasm, { stdin });
-  setRunningUi(false);
-  term.setMode("shell");
+  let res;
+  try {
+    res = await runProgram(buildResult.wasm, { stdin, onInputRequest });
+  } finally {
+    setRunningUi(false);
+    term.setMode("shell");
+  }
   if (res.stdout && !res.stdout.endsWith("\n")) term.write("\n");
   if (res.killed) term.writeln("^C  program stopped", "error");
   else term.writeln(`[exit ${res.code} · ${fmtMs(res.ms)}]`, res.code === 0 ? "dim" : "error");
   return res;
 }
 
-async function runCurrent({ check = false, flags } = {}) {
-  if (busy) return;
+let resultRevision = 0;
+
+function clearResult() {
+  resultRevision++;
+  $("#run-result").hidden = true;
+}
+
+function showResult(tone, title, { detail, rows, action, activate } = {}) {
+  const panel = $("#run-result");
+  const heading = $("#result-title");
+  while (heading.nextElementSibling) heading.nextElementSibling.remove();
+  panel.dataset.tone = tone;
+  panel.hidden = false;
+  heading.textContent = title;
+  if (action) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = action;
+    button.onclick = activate;
+    panel.append(button);
+  }
+  if (detail) {
+    const description = document.createElement("p");
+    description.textContent = detail;
+    panel.append(description);
+  }
+  if (rows) {
+    const comparison = document.createElement("dl");
+    for (const [label, line] of rows) {
+      const term = document.createElement("dt");
+      term.textContent = label;
+      const value = document.createElement("dd");
+      value.textContent = line === undefined ? "(end of output)" : line === "" ? "(blank line)" : line;
+      comparison.append(term, value);
+    }
+    panel.append(comparison);
+  }
+}
+
+function editResultCode() {
+  showTab("code");
+  editor.focus();
+}
+
+function showBuildFailure(diagnostics) {
+  const plain = (diagnostics ?? "").replace(/\x1b\[[\d;]*m/g, "");
+  const error = /main\.cpp:(\d+):(\d+): (?:fatal )?error:/.exec(plain);
+  if (!error) {
+    showResult("error", "Build failed", { detail: "See the compiler message below." });
+    return;
+  }
+  const [, line, column] = error;
+  showResult("error", "Build failed", {
+    action: `Edit line ${line}`, activate: () => {
+      showTab("code");
+      editor.jumpTo(Number(line), Number(column));
+    },
+  });
+}
+
+async function runCurrent({ check = false, flags, fromShell = false } = {}) {
+  if (busy || (lesson && lesson.file !== store.current)) return;
   busy = true;
+  const revision = ++resultRevision;
+  const target = lesson;
+  const readingExample = !check && target && store.previews?.[target.file]?.source === editor.value;
+  const withSample = check && target?.stdin != null;
+  const isCurrent = () => revision === resultRevision && lesson === target;
   showTab("term");
+  showResult("working", withSample ? "Checking with sample input…" : check ? "Checking output…" : "Building your program…");
+  $("#btn-run").disabled = true;
+  $("#btn-check").disabled = true;
   try {
-    const b = await build(flags);
-    if (!b) return;
-    const shouldCheck = lesson?.expected != null && (check || lesson.stdin == null);
-    const res = await execute(b, { stdin: check ? (lesson?.stdin ?? "") : undefined });
-    if (shouldCheck && !res.killed) verify(res.stdout);
-    else if (check && lesson?.expected == null) term.writeln("This lesson has no automatic check. Mark it done from the lesson pane when you're happy.", "hint");
+    const b = await build(flags, (diagnostics) => {
+      if (isCurrent()) showBuildFailure(diagnostics);
+    });
+    if (!b || !isCurrent()) return;
+    if (!check) showResult("working", "Running your program…");
+    const res = await execute(b, {
+      stdin: check ? (target?.stdin ?? "") : undefined,
+      onInputRequest: () => {
+        if (isCurrent()) showResult("working", "Enter your program’s input below");
+      },
+    });
+    if (!isCurrent()) return;
+    if (res.killed) {
+      showResult("neutral", "Program stopped");
+    } else if (res.code !== 0) {
+      showResult("error", `Program exited with code ${res.code}`, { action: "Edit code", activate: editResultCode });
+    } else if (readingExample) {
+      showResult("neutral", "Example finished");
+    } else if (target?.expected != null && (check || target.stdin == null)) {
+      verify(res.stdout);
+    } else if (check) {
+      showResult("neutral", "Run finished", { detail: "This exercise has no automatic check. You can mark it done in the lesson." });
+    } else {
+      showResult("neutral", "Run finished", target?.stdin != null && target.expected != null
+        ? { detail: "Check uses the lesson’s sample input." } : {});
+    }
+  } catch (error) {
+    term.writeln(String(error?.message ?? error), "error");
+    if (isCurrent()) showResult("error", "Couldn’t run the program", { detail: "See the terminal message below." });
   } finally {
     busy = false;
-    term.focus();
+    $("#btn-run").disabled = false;
+    $("#btn-check").disabled = false;
+    if (!fromShell && document.activeElement === term.input) term.input.blur();
   }
 }
 
@@ -232,17 +391,24 @@ function verify(stdout) {
   const got = normalizeOutput(stdout);
   const want = normalizeOutput(lesson.expected);
   if (got === want) {
-    term.writeln("✔ Output matches the expected output. Lesson complete!", "success");
-    markDone(true);
+    term.writeln("✓ Output matches.", "ok");
+    markDone(true, false);
+    const next = index[index.findIndex((item) => item.file === lesson.file) + 1];
+    showResult("success", "Lesson complete", next ? {
+      action: "Next lesson →", activate: () => { showTab("lesson"); openLesson(next.file); },
+    } : {});
     return;
   }
-  const g = got.split("\n");
-  const w = want.split("\n");
+  const g = got ? got.split("\n") : [];
+  const w = want ? want.split("\n") : [];
   let i = 0;
   while (i < Math.max(g.length, w.length) && g[i] === w[i]) i++;
-  term.writeln(`✗ Not quite: output differs from the expected output at line ${i + 1}.`, "error");
-  term.writeln(`  expected: ${JSON.stringify(w[i] ?? "<end of output>")}`, "hint");
-  term.writeln(`  got:      ${JSON.stringify(g[i] ?? "<end of output>")}`, "hint");
+  const title = `Output differs on line ${i + 1}`;
+  term.writeln(title + ".", "error");
+  showResult("warning", title, {
+    rows: [["Expected", w[i]], ["Your output", g[i]]],
+    action: "Edit code", activate: editResultCode,
+  });
 }
 
 function fmtMs(ms) {
@@ -279,22 +445,26 @@ async function onCommand(line) {
   }
   switch (cmd) {
     case "help": case "?": term.write(HELP); break;
-    case "run": case "r": await runCurrent(); break;
-    case "check": await runCurrent({ check: true }); break;
+    case "run": case "r": await runCurrent({ fromShell: true }); break;
+    case "check": await runCurrent({ check: true, fromShell: true }); break;
     case "make": case "build": {
       if (busy) break;
+      clearResult();
       busy = true;
       try { await build(); } finally { busy = false; }
       break;
     }
     case "g++": case "clang++": case "c++": case "gcc": case "clang": {
       if (busy) break;
+      clearResult();
       const flags = args.filter((a) => a.startsWith("-") && a !== "-o").join(" ");
       busy = true;
       try { await build(flags || undefined); } finally { busy = false; }
       break;
     }
     case "./main": case "./a.out": case "main": {
+      if (busy) break;
+      clearResult();
       if (!lastBuild) { term.writeln("no build yet: try `run` or `make`", "error"); break; }
       if (lastBuild.source !== editor.value) term.writeln("note: main.cpp changed since the last build; running the old binary", "hint");
       busy = true;
@@ -331,7 +501,7 @@ async function onCommand(line) {
       else term.writeln("this lesson has no solution block", "error");
       break;
     case "playground": openLesson(PLAYGROUND); break;
-    case "clear": case "cls": term.clear(); break;
+    case "clear": case "cls": clearTerminal(); break;
     case "version":
       term.writeln("clang++ 22 (LLVM, YoWASP build) targeting wasm32-wasip1, libc++; runs fully offline in your browser.");
       term.writeln(`interactive stdin: ${canInteract() ? "yes" : "no (reload the app once)"}`, "dim");
@@ -344,34 +514,96 @@ async function onCommand(line) {
 
 // -------------------------------------------------------------- lessons ---
 
-async function openLesson(file) {
-  store.current = file;
-  saveState();
+let lessonRequest = 0;
+async function openLesson(file, { reveal = true } = {}) {
+  const request = ++lessonRequest;
   closeDrawer();
-  const pane = $("#lesson");
+  if (reveal && store.lessonHidden) {
+    store.lessonHidden = false;
+    document.body.classList.remove("lesson-hidden");
+    saveState();
+  }
+  showTab("lesson");
+  clearResult();
+  running?.stop();
+  const pane = $("#lesson-body");
+  const intro = $("#lesson-intro");
+  intro.replaceChildren();
+  $(".lesson-end").hidden = true;
+  $("#lesson-compiler").hidden = true;
   if (file === PLAYGROUND) {
     lesson = null;
+    store.current = file;
+    saveState();
     pane.innerHTML = `<div class="lesson-meta">Playground</div><h1>Playground</h1>
       <p>A scratch file for your own experiments. Nothing here is checked; it's saved automatically.</p>
       <p>Ideas: re-type an example from a lesson from memory, then change it until it breaks and read the compiler error.</p>`;
     loadEditorFor(file, PLAYGROUND_CODE);
     updateLessonUi();
+    renderDrawer();
     return;
   }
   pane.innerHTML = `<p class="dim">Loading…</p>`;
   try {
-    lesson = await loadLesson(file);
+    const loaded = await loadLesson(file);
+    if (request !== lessonRequest) return;
+    lesson = loaded;
     lesson.file = file;
   } catch (e) {
-    pane.innerHTML = `<p class="error">Couldn't load this lesson (${e.message}). It will be available offline once it has been opened online.</p>`;
+    if (request !== lessonRequest) return;
+    pane.textContent = "This lesson couldn't be opened. Reconnect and choose it again from Lessons.";
     return;
   }
+  clearResult();
+  store.current = file;
   store.seen[file] = true;
+  saveState();
   pane.innerHTML = renderLesson(lesson);
-  pane.scrollTop = 0;
+  arrangeLesson(pane, intro);
+  $("#lesson").scrollTop = 0;
   loadEditorFor(file, lesson.starter ?? `#include <iostream>\n\nint main() {\n    \n}\n`);
   updateLessonUi();
   renderDrawer();
+}
+
+function arrangeLesson(body, intro) {
+  const title = body.querySelector("h1");
+  const lead = title?.nextElementSibling;
+  intro.append(body.querySelector(".lesson-meta"));
+  if (title) intro.append(title);
+  if (lead?.matches("p") && !lead.textContent.trimEnd().endsWith(":")) intro.append(lead);
+
+  const exercise = [...body.querySelectorAll("h2, h3")].find((h) => /^Exercise\b/i.test(h.textContent))
+    ?? body.querySelector(".code-card.starter");
+  if (exercise) {
+    exercise.tabIndex = -1;
+    const jump = document.createElement("button");
+    jump.type = "button";
+    jump.className = "exercise-shortcut";
+    jump.innerHTML = '<span><small>Jump to exercise</small><strong></strong></span><span class="jump-arrow" aria-hidden="true">↓</span>';
+    jump.querySelector("strong").textContent = exercise.matches("h2, h3")
+      ? exercise.textContent.replace(/^Exercise\s*[:—–-]?\s*/i, "") || "Practice this lesson"
+      : "Practice this lesson";
+    jump.onclick = () => {
+      exercise.scrollIntoView({ block: "start" });
+      exercise.focus({ preventScroll: true });
+    };
+    intro.append(jump);
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "edit-exercise";
+    edit.textContent = "Edit exercise →";
+    edit.onclick = () => {
+      const preview = store.previews?.[lesson.file];
+      if (preview?.source === editor.value) setEditorCode(preview.draft, false);
+      showTab("code");
+      editor.focus();
+    };
+    const instruction = exercise.nextElementSibling;
+    (instruction?.matches("p") ? instruction : exercise).after(edit);
+  }
+  $("#lesson-compiler").hidden = false;
+  $(".lesson-end").hidden = false;
 }
 
 function loadEditorFor(file, fallback) {
@@ -394,19 +626,29 @@ function resetCode() {
   setEditorCode(lesson.starter, false);
 }
 
-function setEditorCode(code, ask) {
+function setEditorCode(code, ask, { example = false } = {}) {
   if (ask && editor.value.trim() && editor.value !== code && !confirm("Replace the code in the editor?")) return;
+  // Keep the exercise draft when the learner runs an example, even across a reload.
+  const file = store.current;
+  if (example) {
+    const previews = store.previews ??= {};
+    const draft = previews[file]?.source === editor.value ? previews[file].draft : editor.value;
+    previews[file] = { source: code, draft };
+  } else if (store.previews) {
+    delete store.previews[file];
+  }
   editor.value = code;
+  saveState();
   showTab("code");
 }
 
-function markDone(done) {
+function markDone(done, announce = true) {
   if (!lesson) return;
   if (done) store.done[lesson.file] = true; else delete store.done[lesson.file];
   saveState();
   updateLessonUi();
   renderDrawer();
-  if (done) toast("Lesson complete 🎉");
+  if (done && announce) toast("Lesson complete 🎉");
 }
 
 function updateLessonUi() {
@@ -417,6 +659,8 @@ function updateLessonUi() {
   $("#btn-done").hidden = !isLesson;
   $("#btn-done").textContent = isLesson && store.done[lesson.file] ? "✓ Done" : "Mark done";
   $("#btn-done").classList.toggle("is-done", isLesson && !!store.done[lesson.file]);
+  const complete = $(".lesson-complete");
+  if (complete) complete.hidden = !store.done[lesson.file];
   $("#btn-next").hidden = !isLesson || i === index.length - 1;
   $("#btn-next").classList.toggle("primary", isLesson && !!store.done[lesson.file]);
 }
@@ -471,8 +715,22 @@ function setRunningUi(on) {
   document.body.classList.toggle("is-running", on);
 }
 
-function openDrawer() { document.body.classList.add("drawer-open"); }
-function closeDrawer() { document.body.classList.remove("drawer-open"); }
+function clearTerminal() {
+  term.clear();
+  if (!busy) clearResult();
+}
+
+function openDrawer() {
+  document.body.classList.add("drawer-open");
+  $("#btn-menu").setAttribute("aria-expanded", "true");
+  $("#drawer .current")?.focus({ preventScroll: true });
+}
+function closeDrawer() {
+  if (!document.body.classList.contains("drawer-open")) return;
+  document.body.classList.remove("drawer-open");
+  $("#btn-menu").setAttribute("aria-expanded", "false");
+  $("#btn-menu").focus({ preventScroll: true });
+}
 
 let toastTimer;
 function toast(text, action) {
@@ -489,17 +747,29 @@ function toast(text, action) {
   toastTimer = setTimeout(() => el.classList.remove("show"), action ? 12000 : 3000);
 }
 
+const compilerControls = Array.from(document.querySelectorAll("#lesson-compiler, #compiler-status"));
 function setCompilerStatus(state, pct) {
-  const el = $("#compiler-status");
-  el.dataset.state = state;
-  el.textContent = {
-    missing: "Download compiler (≈27 MB)",
-    downloading: `Downloading compiler ${pct ?? 0}%`,
-    loading: "Starting compiler…",
-    ready: "Compiler ready · offline",
-    error: "Compiler failed: tap to retry",
+  const [title, note] = {
+    missing: ["Download compiler", "For offline use · ~27 MB"],
+    downloading: [pct == null ? "Downloading compiler…" : `Downloading compiler · ${pct}%`, "Saving files on this device"],
+    loading: ["Starting compiler…", "Preparing the C++ workspace"],
+    ready: ["Ready offline", "Compiler saved on this device"],
+    unsaved: ["Save compiler offline", "Available for this session · tap to retry saving"],
+    session: ["Ready for this session", "Reopen online to set up offline use"],
+    error: ["Retry compiler setup", "Check your connection and available storage"],
   }[state];
-  el.disabled = state === "downloading" || state === "loading" || state === "ready";
+  for (const control of compilerControls) {
+    control.dataset.state = state;
+    const titleEl = control.querySelector(".setup-title");
+    const noteEl = control.querySelector(".setup-note");
+    if (titleEl && noteEl) {
+      titleEl.textContent = title;
+      noteEl.textContent = note;
+    } else {
+      control.textContent = `${title} · ${note}`;
+    }
+    control.disabled = ["downloading", "loading", "ready", "session"].includes(state);
+  }
 }
 compiler.onStatus = setCompilerStatus;
 
@@ -556,6 +826,8 @@ let suppressSave = false;
 const editor = createEditor($("#editor"), $("#keybar"), {
   onChange(text) {
     if (suppressSave || !store.current) return;
+    const preview = store.previews?.[store.current];
+    if (preview && text !== preview.source) delete store.previews[store.current];
     store.code[store.current] = text;
     saveState();
   },
@@ -571,8 +843,9 @@ function wireUi() {
   $("#btn-run").onclick = () => runCurrent();
   $("#btn-stop").onclick = () => running?.stop();
   $("#btn-eof").onclick = () => { term.write("^D\n", "dim"); running?.deliver(null); };
-  $("#btn-clear").onclick = () => term.clear();
+  $("#btn-clear").onclick = clearTerminal;
   $("#btn-menu").onclick = openDrawer;
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
   $("#btn-hide-keyboard").onpointerdown = (e) => e.preventDefault();
   $("#btn-hide-keyboard").onclick = () => document.activeElement?.blur();
   $("#drawer-scrim").onclick = closeDrawer;
@@ -587,56 +860,97 @@ function wireUi() {
     document.body.classList.toggle("lesson-hidden", store.lessonHidden);
     saveState();
   };
-  $("#compiler-status").onclick = () => compiler.warmup();
+  for (const control of compilerControls) control.onclick = () => compiler.warmup();
   for (const b of document.querySelectorAll(".tabbar button")) b.onclick = () => showTab(b.dataset.tab);
   $("#lesson").addEventListener("click", (e) => {
     const btn = e.target.closest("[data-action=load-code]");
-    if (btn) setEditorCode(decodeURIComponent(btn.dataset.code), true);
+    if (!btn) return;
+    setEditorCode(decodeURIComponent(btn.dataset.code), true, { example: !!btn.closest(".example") });
   });
   window.visualViewport?.addEventListener("resize", scheduleViewportFit);
   window.visualViewport?.addEventListener("scroll", scheduleViewportFit);
   window.addEventListener("resize", scheduleViewportFit);
   window.addEventListener("pageshow", scheduleViewportFit);
+  window.addEventListener("pagehide", flushState);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flushState();
+  });
   window.addEventListener("orientationchange", scheduleViewportFit);
   document.addEventListener("focusin", scheduleViewportFit);
   document.addEventListener("focusout", scheduleViewportFit);
   document.body.classList.toggle("lesson-hidden", !!store.lessonHidden);
 }
 
+let serviceWorkerSetup;
 async function registerServiceWorker() {
   if (!("serviceWorker" in navigator)) return;
-  const hadController = !!navigator.serviceWorker.controller;
+  const service = navigator.serviceWorker;
+  let firstInstall = !service.controller;
+  let interacted = false;
+  if (firstInstall) {
+    const rememberInteraction = () => { interacted = true; };
+    for (const event of ["pointerdown", "keydown", "click", "wheel"]) {
+      document.addEventListener(event, rememberInteraction, { capture: true, once: true, passive: true });
+    }
+  }
+  service.addEventListener("controllerchange", () => {
+    const installing = firstInstall;
+    firstInstall = false;
+    // On first use, acquire isolation headers automatically while the page is
+    // untouched. Once a learner starts work, leave reloading in their hands.
+    if (installing && !interacted && !busy && !compiler.starting && !canInteract()) {
+      location.reload();
+      return;
+    }
+    if (!installing || !canInteract()) {
+      toast(installing ? "Reload to enable interactive terminal input." : "App updated.", {
+        label: "Reload", run: () => location.reload(),
+      });
+    }
+  });
+  let registration;
   try {
-    await navigator.serviceWorker.register("sw.js");
+    registration = await service.register("sw.js");
   } catch (e) {
     console.warn("service worker registration failed", e);
     return;
   }
+  if (!registration) return;
   // A Home Screen app coming back from the background doesn't reload, so it
   // wouldn't look for a new version of the app until it's relaunched.
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
+    if (compiler.ready && !compiler.starting) compiler.updateOfflineStatus();
     navigator.serviceWorker.getRegistration().then((r) => r?.update()).catch(() => {});
   });
-  navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (!hadController) {
-      // First install: reload once so the worker can add the cross-origin
-      // isolation headers that interactive stdin needs.
-      if (!sessionStorage.getItem("cppad.isolationReload")) {
-        sessionStorage.setItem("cppad.isolationReload", "1");
-        location.reload();
-      }
-    } else {
-      toast("App updated.", { label: "Reload", run: () => location.reload() });
+  const installing = registration.installing ?? registration.waiting ?? registration.active;
+  if (service.controller || !installing) return;
+  await new Promise((resolve) => {
+    let claimTimeout;
+    function finish() {
+      clearTimeout(claimTimeout);
+      service.removeEventListener("controllerchange", finish);
+      installing.removeEventListener("statechange", checkState);
+      resolve();
     }
+    function checkState() {
+      if (service.controller || installing.state === "redundant") finish();
+      // A forced browser refresh can bypass an already active worker.
+      else if (installing.state === "activated") claimTimeout = setTimeout(finish, 1000);
+    }
+    service.addEventListener("controllerchange", finish);
+    installing.addEventListener("statechange", checkState);
+    checkState();
   });
 }
 
-async function compilerCached() {
+async function missingCompilerAssets() {
   try {
-    return !!(await caches.match(new URL("clang/llvm.core.wasm", location.href).href));
+    const cache = await caches.open(__CLANG_CACHE__);
+    const urls = new Set((await cache.keys()).map((request) => request.url));
+    return __CLANG_ASSETS__.filter((path) => !urls.has(new URL(path, document.baseURI).href));
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -645,7 +959,8 @@ async function boot() {
   wireUi();
   applyFontSize();
   showTab("lesson");
-  registerServiceWorker();
+  setCompilerStatus("missing");
+  serviceWorkerSetup = registerServiceWorker();
   navigator.storage?.persist?.().catch(() => {});
 
   term.writeln("\x1b[1mcppad\x1b[0m: C++ on the go. Real clang++, running on this device.", "");
@@ -660,19 +975,19 @@ async function boot() {
   const start = store.current && (store.current === PLAYGROUND || index.some((l) => l.file === store.current))
     ? store.current
     : (index.find((l) => !store.done[l.file]) ?? index[0])?.file ?? PLAYGROUND;
-  await openLesson(start);
+  await openLesson(start, { reveal: false });
 
-  const fresh = index.filter((l) => !store.seen[l.file]).length;
-  if (fresh && Object.keys(store.seen).length > 1) toast(`${fresh} new lesson${fresh > 1 ? "s" : ""} available`);
-
-  if (await compilerCached()) {
-    setCompilerStatus("loading");
-    // Instantiate in the background so the first Run is fast.
-    setTimeout(() => compiler.warmup(), 500);
-  } else {
-    setCompilerStatus("missing");
-    term.writeln("first time here? tap \x1b[1mDownload compiler\x1b[0m in the menu (≈27 MB, once, on Wi-Fi) so it works offline on the subway.", "hint");
+  if (index.length) {
+    const known = new Set(store.catalog ?? []);
+    const fresh = index.filter((l) => !known.has(l.file)).length;
+    if (known.size && fresh) toast(`${fresh} new lesson${fresh > 1 ? "s" : ""} available`);
+    store.catalog = index.map((l) => l.file);
+    saveState();
   }
+
+  // Restore offline readiness only after checking every file of this toolchain.
+  // An explicit setup or Run may already be underway on a slow first visit.
+  if ((await missingCompilerAssets())?.length === 0 && !compiler.ready) compiler.warmup();
 }
 
 // Handy for debugging from the console (and for automated tests).

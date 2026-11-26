@@ -9,12 +9,11 @@ import { cpp } from "@codemirror/lang-cpp";
 import { oneDark } from "@codemirror/theme-one-dark";
 
 const KEYS = [
+  ";", "{", "}", { label: "<<", insert: " << " }, "::", "(", ")",
   { label: "⇥", insert: "    ", title: "Tab" },
-  "{", "}", "(", ")", "[", "]", "<", ">", ";", ":", "\"", "'",
+  "[", "]", "<", ">", ":", "\"", "'",
   { label: "\\n", insert: "\\n", title: "Newline escape (\\n)" },
   "&", "*", "=", "+", "-", "/", "#", "!", "|", ",", ".", "_",
-  { label: "<<", insert: " << " },
-  { label: "::", insert: "::" },
   { label: "←", move: -1, title: "Cursor left" },
   { label: "→", move: 1, title: "Cursor right" },
   { label: "//", cmd: toggleComment, title: "Toggle comment" },
